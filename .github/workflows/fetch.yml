@@ -21,7 +21,7 @@ jobs:
         run: |
           mkdir -p dl
           set -o pipefail
-          gdown --folder "https://drive.google.com/drive/folders/1HGzpCLestG-DwoBh45hUXiC8NQSX6XZ5" -O dl --continue --remaining-ok 2>&1 | tee gdown.log | tail -40
+          gdown --folder "https://drive.google.com/drive/folders/1HGzpCLestG-DwoBh45hUXiC8NQSX6XZ5" -O dl --continue 2>&1 | tee gdown.log | tail -40
           echo "=== FILES ==="
           find dl -type f -printf '%10s  %p\n' | sort -n
       - name: Checksums
