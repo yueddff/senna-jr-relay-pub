@@ -7,61 +7,50 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
-      - name: Status started
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create rom-20260913 --title "LineageOS 23.2 senna_jr 20260913" --notes "status: started $(date -u)" || true
       - name: Setup tools
         run: python3 -m pip install --quiet --upgrade gdown
       - name: Download folder from Google Drive
         run: |
           mkdir -p dl
           set -o pipefail
-          gdown --folder "https://drive.google.com/drive/folders/1HGzpCLestG-DwoBh45hUXiC8NQSX6XZ5" -O dl --continue -v 2>&1 | tee gdown.log | tail -30
+          gdown --folder "https://drive.google.com/drive/folders/1HGzpCLestG-DwoBh45hUXiC8NQSX6XZ5" -O dl --continue -v 2>&1 | tee gdown.log | tail -40
           echo "=== FILES ==="
           find dl -type f -printf '%10s  %p\n' | sort -n
-      - name: Status downloaded
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release edit rom-20260913 --notes "status: downloaded, files: $(find dl -type f | wc -l), bytes: $(du -sb dl | cut -f1)"
       - name: Checksums
         run: |
           ( cd dl && find . -type f -print0 | sort -z | xargs -0 -r sha256sum ) > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - name: Split into under-2GB chunks
+      - name: Split into chunks
         run: |
           mkdir -p parts
           while IFS= read -r -d '' f; do
             base=$(echo "$f" | sed 's|^\./||' | tr '/' '_')
-            size=$(stat -c%s "$f")
-            if [ "$size" -gt 2000000000 ]; then
+            if [ "$(stat -c%s "$f")" -gt 2000000000 ]; then
               split -b 1900M -d -a 3 "$f" "parts/${base}.chunk."
             else
               cp "$f" "parts/${base}"
             fi
           done < <(find dl -type f -print0)
-          ls -lh parts | head -80
+          ls -lh parts | head -100
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for f in parts/*; do
-            gh release upload rom-20260913 "$f" --clobber
-          done
+          gh release create rom-20260913 --title "LineageOS 23.2 senna_jr 20260913" --notes "status: uploading" 2>/dev/null || gh release edit rom-20260913 --notes "status: uploading"
+          for f in parts/*; do gh release upload rom-20260913 "$f" --clobber; done
           gh release upload rom-20260913 SHA256SUMS.txt --clobber
           gh release edit rom-20260913 --notes "status: done, assets: $(ls parts | wc -l)"
-      - name: Status on failure
+      - name: Report failure as issue
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tail -c 1200 gdown.log > err.txt 2>/dev/null || echo "no gdown log" > err.txt
-          gh release edit rom-20260913 --notes "status: FAILED $(tr '\n' ' ' < err.txt | tail -c 900)" || true
+          gh issue create --title "fetch failed $(date -u +%FT%TZ)" --body "$(cat err.txt)"
