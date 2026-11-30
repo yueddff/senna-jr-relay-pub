@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
+      - uses: actions/checkout@v4
       - name: Setup tools
         run: python3 -m pip install --quiet --upgrade gdown
       - name: Download folder from Google Drive
@@ -53,4 +54,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tail -c 1200 gdown.log > err.txt 2>/dev/null || echo "no gdown log" > err.txt
-          gh issue create --title "fetch failed $(date -u +%FT%TZ)" --body "$(cat err.txt)"
+          gh issue create --title "fetch failed $(date -u +%FT%TZ)" --body-file err.txt
