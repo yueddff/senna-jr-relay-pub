@@ -1,0 +1,48 @@
+name: probe-links
+on:
+  push:
+    paths:
+      - 'trigger7.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        run: |
+          python3 -m pip install --quiet requests
+          python3 - <<'PY' > probe.txt 2>&1
+import requests
+ids={
+ "cos17(old,readme)":"1ptBnpA8_NOoR0K3G9OvXZ3-5H6l3f5OU",
+ "evolutionx-12.2":"1K6pjccn_UViS-HmjgplNKiLWK3dgc5O0",
+ "hyperos4":"1jIPY-VSC3NWZ5IgdhIYuprlX-Vbpvbcm",
+ "crdroid-12.12":"1tEdDko2jkbw0WCX5AjFCRpm_QCCeSesD",
+}
+s=requests.Session()
+s.headers.update({"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+for k,v in ids.items():
+    try:
+        r=s.get(f"https://drive.google.com/file/d/{v}/view", allow_redirects=True, timeout=30)
+        title=""
+        i=r.text.find("<title>")
+        if i>0: title=r.text[i+7:r.text.find("</title>",i)][:80]
+        print(k, v, "status", r.status_code, "len", len(r.text), "|", title)
+        r2=s.get(f"https://drive.google.com/uc?export=download&id={v}", stream=True, timeout=30, allow_redirects=True)
+        print("   download:", r2.status_code, r2.headers.get("content-type"), r2.headers.get("content-length"))
+    except Exception as e:
+        print(k, "ERR", e)
+PY
+          cat probe.txt
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name gh-actions; git config user.email actions@github.com
+          git add -A; git commit -m "probe links $(date -u +%FT%TZ)" || true
+          git push origin HEAD:main || true
