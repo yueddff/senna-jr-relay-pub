@@ -2,7 +2,7 @@ name: fetch-cos17
 on:
   push:
     paths:
-      - 'trigger2.txt'
+      - 'trigger3.txt'
   workflow_dispatch:
 
 permissions:
@@ -16,34 +16,70 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Setup
-        run: python3 -m pip install --quiet --upgrade gdown
+        run: python3 -m pip install --quiet --upgrade gdown requests
       - name: Download from Google Drive
         run: |
-          set -o pipefail
-          gdown 1ptBnpA8_NOoR0K3G9OvXZ3-5H6l3f5OU -O cos17.bin 2>&1 | tee gd.log | tail -20
+          ID=1ptBnpA8_NOoR0K3G9OvXZ3-5H6l3f5OU
+          echo "== attempt 1: gdown fuzzy no-cookies ==" | tee gd.log
+          gdown --no-cookies --fuzzy "https://drive.google.com/uc?id=$ID" -O cos17.bin >> gd.log 2>&1 && exit 0
+          echo "== attempt 2: gdown file url ==" | tee -a gd.log
+          gdown --no-cookies "https://drive.google.com/file/d/$ID/view" -O cos17.bin >> gd.log 2>&1 && exit 0
+          echo "== attempt 3: raw confirm flow ==" | tee -a gd.log
+          python3 - <<'PY' >> gd.log 2>&1
+import re, requests
+ID="1ptBnpA8_NOoR0K3G9OvXZ3-5H6l3f5OU"
+s=requests.Session()
+s.headers.update({"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+r=s.get(f"https://drive.google.com/uc?export=download&id={ID}", allow_redirects=True, stream=True)
+print(r.status_code, r.headers.get("content-type"), r.headers.get("content-length"))
+ct=r.headers.get("content-type","")
+if "text/html" not in ct:
+    with open("cos17.bin","wb") as f:
+        for ch in r.iter_content(1<<20): f.write(ch)
+    print("direct-stream ok")
+    raise SystemExit(0)
+h=r.text
+v=re.search(r'name="v"\s+value="([^"]+)"',h)
+c=re.search(r'name="confirm"\s+value="([^"]+)"',h)
+u=re.search(r'name="uuid"\s+value="([^"]+)"',h)
+print("tokens", bool(v), bool(c), bool(u))
+if not c: raise SystemExit(1)
+params={"id":ID,"export":"download","confirm":c.group(1)}
+if v: params["v"]=v.group(1)
+if u: params["uuid"]=u.group(1)
+rr=s.get("https://drive.usercontent.google.com/download", params=params, stream=True)
+print(rr.status_code, rr.headers.get("content-length"))
+with open("cos17.bin","wb") as f:
+    for ch in rr.iter_content(1<<20): f.write(ch)
+print("confirm-flow done")
+PY
+          test -s cos17.bin
+      - name: Verify and hash
+        run: |
           ls -l cos17.bin
+          file cos17.bin | tee cos17.type
           sha256sum cos17.bin | tee cos17.sha256
       - name: Split
         run: |
           mkdir -p parts
           if [ "$(stat -c%s cos17.bin)" -gt 2000000000 ]; then
-            split -b 1900M -d -a 3 cos17.bin parts/cos17.bin.chunk.
+            split -b 1900M -d -a 3 cos17.bin parts/cos17.zip.chunk.
           else
-            cp cos17.bin parts/cos17.bin
+            cp cos17.bin parts/cos17.zip
           fi
           ls -lh parts
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create cos17 --title "ColorOS 17 senna_jr port" --notes "status: uploading" 2>/dev/null || true
+          gh release create cos17 --title "ColorOS 17 senna_jr port" --notes "uploading" 2>/dev/null || true
           for f in parts/*; do gh release upload cos17 "$f" --clobber; done
-          gh release upload cos17 cos17.sha256 --clobber
-          gh release edit cos17 --notes "status: done, assets: $(ls parts | wc -l)"
+          gh release upload cos17 cos17.sha256 cos17.type --clobber
+          gh release edit cos17 --notes "done, $(stat -c%s cos17.bin) bytes"
       - name: Report failure
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tail -c 1200 gd.log > err.txt 2>/dev/null || echo "no log" > err.txt
-          gh issue create --title "cos17 fetch failed $(date -u +%FT%TZ)" --body-file err.txt
+          tail -c 1500 gd.log > err.txt 2>/dev/null || echo "no log" > err.txt
+          gh issue create --title "cos17 retry failed $(date -u +%FT%TZ)" --body-file err.txt
