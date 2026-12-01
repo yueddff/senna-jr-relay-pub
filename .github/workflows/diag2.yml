@@ -1,0 +1,48 @@
+name: diag2-4pda
+on:
+  push:
+    paths:
+      - 'trigger5.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch 4pda page
+        run: |
+          python3 -m pip install --quiet requests beautifulsoup4
+          python3 - <<'PY' > diag2.txt 2>&1
+import re, requests
+from bs4 import BeautifulSoup
+base="https://4pda.to/forum/index.php?showtopic=1083555&st=2340"
+h={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+   "Accept-Language":"ru,en;q=0.9"}
+s=requests.Session()
+r=s.get(base, headers=h, timeout=60)
+print("status", r.status_code, len(r.text))
+if r.status_code==200:
+    soup=BeautifulSoup(r.text,"html.parser")
+    posts=soup.select(".post_body, .post-content, .postcolor")
+    print("posts", len(posts))
+    allhtml="".join(str(p) for p in posts)
+    print("--- all external links ---")
+    for m in sorted(set(re.findall(r'href="(https?://[^"]+)"', allhtml))):
+        if not any(x in m for x in ["4pda.to","4pda.ru","javascript"]):
+            print(m)
+    print("--- context around ColorOS ---")
+    for m in re.finditer("ColorOS 17", allhtml):
+        print(allhtml[m.start():m.start()+4000].replace("\n"," ")[:4000])
+        break
+PY
+          head -c 6000 diag2.txt
+      - name: Commit
+        run: |
+          git config user.name gh-actions; git config user.email actions@github.com
+          git add diag2.txt; git commit -m "diag2 $(date -u +%FT%TZ)" || true
+          git push origin HEAD:main || true
