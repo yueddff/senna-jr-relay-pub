@@ -1,0 +1,46 @@
+name: diag-cos17
+on:
+  push:
+    paths:
+      - 'trigger4.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Probe drive
+        run: |
+          ID=1ptBnpA8_NOoR0K3G9OvXZ3-5H6l3f5OU
+          {
+            echo "### date: $(date -u +%FT%TZ)"
+            echo "--- HEAD file view ---"
+            curl -sIL -A "Mozilla/5.0" "https://drive.google.com/file/d/$ID/view" | head -40
+            echo "--- gdown --no-cookies --fuzzy ---"
+            python3 -m pip install --quiet --upgrade gdown
+            gdown --no-cookies --fuzzy "https://drive.google.com/uc?id=$ID" -O /tmp/probe.bin 2>&1 | tail -40
+            echo "--- gdown version ---"
+            gdown --version 2>&1 | head -3
+            echo "--- uc export headers ---"
+            curl -s -D - -o /tmp/probe.htm -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" "https://drive.google.com/uc?export=download&id=$ID" | head -20
+            echo "--- html snippet ---"
+            head -c 900 /tmp/probe.htm
+            echo
+            echo "--- usercontent confirm ---"
+            curl -sIL -A "Mozilla/5.0" "https://drive.usercontent.google.com/download?id=$ID&export=download&confirm=t" | head -20
+          } > diag.txt 2>&1
+          ls -l diag.txt
+      - name: Commit diag
+        run: |
+          git config user.name "gh-actions"
+          git config user.email "actions@github.com"
+          git add diag.txt
+          git commit -m "diag $(date -u +%FT%TZ)" || true
+          git push origin HEAD:main || true
