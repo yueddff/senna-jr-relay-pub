@@ -1,0 +1,42 @@
+name: diag3
+on:
+  push:
+    paths:
+      - 'trigger6.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        continue-on-error: true
+        run: |
+          {
+            echo "date $(date -u +%FT%TZ)"
+            echo "--- direct 4pda ---"
+            curl -s -o /tmp/p1.html -w "code=%{http_code} size=%{size_download}\n" -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" -H "Accept-Language: ru,en;q=0.9" "https://4pda.to/forum/index.php?showtopic=1083555&st=2340"
+            echo "--- 4pda.ru mirror ---"
+            curl -s -o /tmp/p2.html -w "code=%{http_code} size=%{size_download}\n" -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36" "https://4pda.ru/forum/index.php?showtopic=1083555&st=2340"
+            echo "--- drive file still there? ---"
+            curl -s -o /dev/null -w "view=%{http_code}\n" "https://drive.google.com/file/d/1ptBnpA8_NOoR0K3G9OvXZ3-5H6l3f5OU/view"
+            for f in /tmp/p1.html /tmp/p2.html; do
+              echo "=== links from $f"
+              grep -oE 'https?://(drive|disk\.yandex|mega|www\.4pda)[^"<> ]{5,80}' "$f" 2>/dev/null | sed 's/&amp;/\&/g' | sort -u | head -30
+              echo "=== coloros block"
+              grep -oE 'Port ColorOS 17.{0,800}' "$f" 2>/dev/null | head -2
+            done
+          } > diag3.txt 2>&1
+          head -c 4000 diag3.txt
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name gh-actions; git config user.email actions@github.com
+          ls -l diag3.txt || true
+          git add -A; git commit -m "diag3 $(date -u +%FT%TZ)" || true
+          git push origin HEAD:main || true
